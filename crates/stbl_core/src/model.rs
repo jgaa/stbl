@@ -617,6 +617,11 @@ pub enum TaskKind {
         vars: ThemeVars,
         out_rel: String,
     },
+    GenerateMermaidSvg {
+        source: String,
+        source_path: String,
+    },
+    GenerateMermaidScript,
     CopyImageOriginal {
         source: AssetSourceId,
         out_rel: String,

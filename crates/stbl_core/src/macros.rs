@@ -105,9 +105,26 @@ fn expand_macros_once(
     options: &MacroExpandOptions,
     state: &mut ExpandState,
 ) -> String {
+    if !input_md.contains("@[") {
+        return input_md.to_string();
+    }
+    let mut diagrams = crate::mermaid::may_contain_block(input_md)
+        .then(|| crate::mermaid::blocks(input_md))
+        .into_iter()
+        .flatten()
+        .map(|(range, _)| range)
+        .peekable();
     let mut out = String::with_capacity(input_md.len());
     let mut idx = 0;
     while idx < input_md.len() {
+        while diagrams.peek().is_some_and(|range| range.end <= idx) {
+            diagrams.next();
+        }
+        if let Some(range) = diagrams.peek().filter(|range| range.start <= idx) {
+            out.push_str(&input_md[idx..range.end]);
+            idx = range.end;
+            continue;
+        }
         if input_md[idx..].starts_with("@[") {
             if let Some(invocation) = parse_macro_invocation(input_md, idx) {
                 if let Some(expanded) = expand_macro(&invocation, ctx, options, state, input_md) {

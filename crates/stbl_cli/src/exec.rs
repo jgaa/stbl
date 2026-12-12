@@ -16,15 +16,15 @@ use stbl_core::blog_index::{
 use stbl_core::comments::CommentTemplateProvider;
 use stbl_core::feeds::{render_robots, render_rss, render_sitemap};
 use stbl_core::macros::{IncludeProvider, IncludeRequest, IncludeResponse};
+use stbl_core::media::{ImagePlanInput, VideoPlanInput};
 use stbl_core::model::{BuildPlan, BuildTask, DocId, Page, Project, Series, TaskKind};
-use stbl_core::render::{RenderOptions, render_markdown_to_html_with_media};
 use stbl_core::templates::{
     BlogIndexItem, BlogIndexPart, SeriesIndexPart, SeriesNavEntry, SeriesNavLink, SeriesNavView,
     TagLink, TagListingPage, effective_updated_timestamp, format_timestamp_display,
     format_timestamp_long_date, format_timestamp_rfc3339, normalize_timestamp,
-    page_title_or_filename, render_banner_html, render_blog_index, render_markdown_page,
-    render_page, render_page_with_series_nav, render_redirect_page, render_series_index,
-    render_tag_index,
+    page_title_or_filename, render_banner_html, render_blog_index, render_blog_intro,
+    render_markdown_page, render_page, render_page_with_series_nav, render_redirect_page,
+    render_series_index, render_tag_index,
 };
 use stbl_core::theme::{ResolvedThemeVars, resolve_theme_vars};
 use stbl_core::url::{UrlMapper, logical_key_from_source_path, map_series_index};
@@ -86,6 +86,22 @@ impl IncludeProvider for FsIncludeProvider {
             resolved_id: canonical.to_string_lossy().to_string(),
         })
     }
+}
+
+pub fn plan_build(
+    project: &Project,
+    asset_index: &stbl_core::assets::AssetIndex,
+    image_plan: &ImagePlanInput,
+    video_plan: &VideoPlanInput,
+) -> Result<BuildPlan> {
+    let include_provider = FsIncludeProvider::new(&project.root)?;
+    Ok(stbl_core::plan::build_plan_with_includes(
+        project,
+        asset_index,
+        image_plan,
+        video_plan,
+        Some(&include_provider),
+    ))
 }
 
 struct FsCommentTemplateProvider {
@@ -275,6 +291,17 @@ pub fn execute_plan(
     let mut image_jobs: Vec<BuildTask> = Vec::new();
     let mut video_jobs: Vec<BuildTask> = Vec::new();
     let mut copy_asset_jobs: Vec<BuildTask> = Vec::new();
+    for task in plan.tasks.iter().filter(|task| is_mermaid_task(&task.kind)) {
+        if should_skip_task(&mut cache, task, out_dir, regenerate_content)? {
+            report.skipped += output_count(task);
+            report.skipped_ids.push(task.id.0.clone());
+            continue;
+        }
+        write_mermaid_artifact(task, out_dir)?;
+        report.executed += output_count(task);
+        report.executed_ids.push(task.id.0.clone());
+        cache_put(&mut cache, task);
+    }
     for task in &plan.tasks {
         if let TaskKind::GenerateVarsCss { vars: _, out_rel } = &task.kind {
             if should_skip_task(&mut cache, task, out_dir, regenerate_content)? {
@@ -303,7 +330,7 @@ pub fn execute_plan(
         {
             continue;
         }
-        if matches!(task.kind, TaskKind::GenerateVarsCss { .. }) {
+        if matches!(task.kind, TaskKind::GenerateVarsCss { .. }) || is_mermaid_task(&task.kind) {
             continue;
         }
         if should_skip_task(&mut cache, task, out_dir, regenerate_content)? {
@@ -741,7 +768,43 @@ fn is_media_task(kind: &TaskKind) -> bool {
             | TaskKind::CopyVideoOriginal { .. }
             | TaskKind::TranscodeVideoMp4 { .. }
             | TaskKind::ExtractVideoPoster { .. }
+            | TaskKind::GenerateMermaidSvg { .. }
     )
+}
+
+fn is_mermaid_task(kind: &TaskKind) -> bool {
+    matches!(
+        kind,
+        TaskKind::GenerateMermaidSvg { .. } | TaskKind::GenerateMermaidScript
+    )
+}
+
+fn write_mermaid_artifact(task: &BuildTask, out_dir: &Path) -> Result<()> {
+    let [artifact] = task.outputs.as_slice() else {
+        bail!("Mermaid task {} requires one planned output", task.id.0);
+    };
+    let path = out_dir.join(&artifact.path);
+    let svg;
+    let bytes = match &task.kind {
+        TaskKind::GenerateMermaidSvg {
+            source,
+            source_path,
+        } => {
+            svg = merman::Renderer::builder()
+                .with_background(merman::theme::Color::rgb(255, 255, 255))
+                .build()?
+                .render_svg(source)
+                .with_context(|| format!("failed to render Mermaid diagram from {source_path}"))?;
+            svg.svg().as_bytes()
+        }
+        TaskKind::GenerateMermaidScript => stbl_core::mermaid::VIEW_SCRIPT.as_bytes(),
+        _ => unreachable!(),
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(&path, bytes).with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn cache_put_inner(cache: &mut dyn CacheStore, task: &BuildTask) {
@@ -1427,29 +1490,11 @@ fn render_blog_index_page(
 
     let rel = root_prefix_for_base_url(&project.config.site.base_url);
     let intro_html = if page_no == 1 && !source_page.body_markdown.trim().is_empty() {
-        let options = RenderOptions {
-            hero_image: None,
-            macro_project: Some(project),
-            macro_page: Some(source_page),
-            macros_enabled: project.config.site.macros.enabled,
-            include_provider: Some(include_provider),
-            rel_prefix: &rel,
-            video_heights: &project.config.media.video.heights,
-            image_widths: &project.config.media.images.widths,
-            max_body_width: &project.config.theme.max_body_width,
-            desktop_min: &project.config.theme.breakpoints.desktop_min,
-            wide_min: &project.config.theme.breakpoints.wide_min,
-            image_format_mode: project.config.media.images.format_mode,
-            image_alpha: Some(&project.image_alpha),
-            image_variants: Some(&project.image_variants),
-            video_variants: Some(&project.video_variants),
-            syntax_highlight: project.config.syntax.highlight,
-            syntax_theme: &project.config.syntax.theme,
-            syntax_line_numbers: project.config.syntax.line_numbers,
-        };
-        Some(render_markdown_to_html_with_media(
-            &source_page.body_markdown,
-            &options,
+        Some(render_blog_intro(
+            project,
+            source_page,
+            &rel,
+            Some(include_provider),
         ))
     } else {
         None

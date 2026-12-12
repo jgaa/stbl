@@ -3,7 +3,7 @@ name = "stbl_cli"
 default-run = "stbl_cli"
 version.workspace = true
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
@@ -18,6 +18,7 @@ brotli = "3"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["avif", "jpeg", "png", "webp"] }
 resvg = "0.47"
+merman = { version = "=0.12.3", default-features = false, features = ["all-diagrams", "svg", "layout-dagre", "layout-cytoscape", "math"] }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 serde_json = "1"

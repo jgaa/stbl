@@ -425,7 +425,7 @@ fn run_plan(cli: &Cli, articles_dir: &PathBuf, dot: Option<&PathBuf>) -> Result<
         &video_plan,
         &project.config.media.video.heights,
     );
-    let plan = stbl_core::plan::build_plan(&project, &asset_index, &image_plan, &video_plan);
+    let plan = exec::plan_build(&project, &asset_index, &image_plan, &video_plan)?;
 
     if let Some(dot_path) = dot {
         let dot_contents = render_dot(&plan);
@@ -634,7 +634,7 @@ fn run_build(
     );
     let asset_manifest =
         stbl_core::assets::build_asset_manifest(&asset_index, project.config.assets.cache_busting);
-    let plan = stbl_core::plan::build_plan(&project, &asset_index, &image_plan, &video_plan);
+    let plan = exec::plan_build(&project, &asset_index, &image_plan, &video_plan)?;
 
     let out_dir = match out {
         Some(path) => {
@@ -1548,6 +1548,8 @@ fn kind_label(kind: &stbl_core::model::TaskKind) -> &'static str {
         stbl_core::model::TaskKind::RenderTagsIndex => "RenderTagsIndex",
         stbl_core::model::TaskKind::RenderFrontPage => "RenderFrontPage",
         stbl_core::model::TaskKind::GenerateVarsCss { .. } => "GenerateVarsCss",
+        stbl_core::model::TaskKind::GenerateMermaidSvg { .. } => "GenerateMermaidSvg",
+        stbl_core::model::TaskKind::GenerateMermaidScript => "GenerateMermaidScript",
         stbl_core::model::TaskKind::CopyImageOriginal { .. } => "CopyImageOriginal",
         stbl_core::model::TaskKind::ResizeImage { .. } => "ResizeImage",
         stbl_core::model::TaskKind::CopyVideoOriginal { .. } => "CopyVideoOriginal",

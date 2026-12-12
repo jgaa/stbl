@@ -13,6 +13,22 @@ Each content file is a Markdown file (`.md`) that may include a metadata header 
 
 Both produce the same parsed header data.
 
+## Mermaid Diagrams
+
+Use a fenced `mermaid` block in your Markdown to add a diagram. See the [Mermaid syntax reference](https://mermaid.js.org/intro/syntax-reference.html) for diagram types and examples.
+
+````markdown
+```mermaid
+flowchart LR
+    A[Write Markdown] --> B[Build the site]
+    B --> C[Publish HTML and SVG]
+```
+````
+
+`stbl build` uses the built-in [Merman renderer](https://docs.rs/crate/merman/0.12.3) to generate an SVG for each distinct diagram. Diagram rendering requires no separate tool. The published page shows the image with JavaScript disabled. With JavaScript enabled, readers can switch between the diagram and its source or copy the source. The build reports the source page if a diagram fails to render.
+
+The renderer includes the Dagre and Cytoscape layout engines. Use the default layout or select Dagre for diagrams that explicitly request ELK.
+
 ## Header Formats
 
 ### Frontmatter style

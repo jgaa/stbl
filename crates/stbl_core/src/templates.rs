@@ -13,7 +13,7 @@ use crate::macros::IncludeProvider;
 use crate::model::{
     MenuAlign, NavItem, Page, PersonLink, Project, SystemConfig, ThemeHeaderLayout,
 };
-use crate::render::{RenderOptions, render_markdown_to_html_with_media};
+use crate::render::{RenderOptions, render_markdown_with_diagrams};
 use crate::url::UrlMapper;
 use crate::visibility::{is_blog_index_excluded, is_cover_page};
 use serde::Serialize;
@@ -173,7 +173,8 @@ pub fn render_page_with_series_nav(
         &page.body_markdown,
         &rel,
         include_provider,
-        crate::landing::uses_landing_layout(&page.header),
+        MarkdownLayout::for_page(page),
+        None,
     );
     let banner_html = render_banner_html(project, page, &rel);
     let comments_html =
@@ -270,8 +271,15 @@ pub fn render_markdown_page(
     _comment_template_provider: Option<&dyn CommentTemplateProvider>,
 ) -> Result<String> {
     let rel = root_prefix_for_base_url(&project.config.site.base_url);
-    let body_html =
-        render_markdown_with_media(project, None, body_markdown, &rel, include_provider, false);
+    let body_html = render_markdown_with_media(
+        project,
+        None,
+        body_markdown,
+        &rel,
+        include_provider,
+        MarkdownLayout::Article,
+        None,
+    );
     render_with_context(
         project,
         title.to_string(),
@@ -578,7 +586,8 @@ pub fn render_series_index(
             &index.body_markdown,
             &rel,
             include_provider,
-            crate::landing::uses_landing_layout(&index.header),
+            MarkdownLayout::for_page(index),
+            None,
         ))
     };
 
@@ -885,13 +894,80 @@ fn icon_candidates_for_base(base: &str) -> Vec<String> {
     ]
 }
 
+#[derive(Clone, Copy)]
+enum MarkdownLayout {
+    Article,
+    Landing,
+    BlogIntro,
+}
+
+impl MarkdownLayout {
+    fn for_page(page: &Page) -> Self {
+        if crate::landing::uses_landing_layout(&page.header) {
+            Self::Landing
+        } else {
+            Self::Article
+        }
+    }
+}
+
+pub fn render_blog_intro(
+    project: &Project,
+    page: &Page,
+    rel: &str,
+    include_provider: Option<&dyn IncludeProvider>,
+) -> String {
+    render_markdown_with_media(
+        project,
+        Some(page),
+        &page.body_markdown,
+        rel,
+        include_provider,
+        MarkdownLayout::BlogIntro,
+        None,
+    )
+}
+
+pub(crate) fn collect_mermaid_diagrams(
+    project: &Project,
+    page: &Page,
+    include_provider: Option<&dyn IncludeProvider>,
+    blog_intro: bool,
+    collect: &dyn Fn(&str),
+) {
+    let markdown = &page.body_markdown;
+    if !crate::mermaid::may_contain_block(markdown)
+        && !(project.config.site.macros.enabled
+            && include_provider.is_some()
+            && markdown.contains("@["))
+    {
+        return;
+    }
+    let layout = if blog_intro {
+        MarkdownLayout::BlogIntro
+    } else {
+        MarkdownLayout::for_page(page)
+    };
+    let rel = root_prefix_for_base_url(&project.config.site.base_url);
+    render_markdown_with_media(
+        project,
+        Some(page),
+        markdown,
+        &rel,
+        include_provider,
+        layout,
+        Some(collect),
+    );
+}
+
 fn render_markdown_with_media(
     project: &Project,
     page: Option<&Page>,
     markdown: &str,
     rel: &str,
     include_provider: Option<&dyn IncludeProvider>,
-    landing: bool,
+    layout: MarkdownLayout,
+    collect_diagram: Option<&dyn Fn(&str)>,
 ) -> String {
     let options = RenderOptions {
         hero_image: None,
@@ -913,19 +989,23 @@ fn render_markdown_with_media(
         syntax_theme: &project.config.syntax.theme,
         syntax_line_numbers: project.config.syntax.line_numbers,
     };
+    if matches!(layout, MarkdownLayout::BlogIntro) {
+        return render_markdown_with_diagrams(markdown, &options, collect_diagram);
+    }
     let expanded_forms = crate::forms::expand(markdown).unwrap_or_else(|_| markdown.to_string());
     let markdown = expanded_forms.as_str();
-    if landing {
+    if matches!(layout, MarkdownLayout::Landing) {
         crate::landing::render_with_media(
             markdown,
             rel,
             |fragment, hero_image| {
-                render_markdown_to_html_with_media(
+                render_markdown_with_diagrams(
                     fragment,
                     &RenderOptions {
                         hero_image,
                         ..options
                     },
+                    collect_diagram,
                 )
             },
             |path, kind| {
@@ -949,7 +1029,11 @@ fn render_markdown_with_media(
             },
         )
     } else {
-        render_markdown_to_html_with_media(&crate::landing::strip_containers(markdown), &options)
+        render_markdown_with_diagrams(
+            &crate::landing::strip_containers(markdown),
+            &options,
+            collect_diagram,
+        )
     }
 }
 

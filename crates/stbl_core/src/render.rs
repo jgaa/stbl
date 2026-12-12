@@ -11,6 +11,7 @@ use crate::media::{
 };
 use crate::model::{ImageFormatMode, ImageOutputFormat, Page, Project};
 use crate::syntax_highlight::highlight_code_html_classed;
+use crate::url::UrlMapper;
 
 #[derive(Clone, Copy)]
 pub struct RenderOptions<'a> {
@@ -36,6 +37,7 @@ pub struct RenderOptions<'a> {
 
 struct CalloutRenderer<'a> {
     options: &'a RenderOptions<'a>,
+    collect_diagram: Option<&'a dyn Fn(&str)>,
 }
 
 impl MarkdownRenderer for CalloutRenderer<'_> {
@@ -60,7 +62,7 @@ impl MarkdownRenderer for CalloutRenderer<'_> {
             syntax_theme: self.options.syntax_theme,
             syntax_line_numbers: self.options.syntax_line_numbers,
         };
-        render_markdown_to_html_with_media(md, &options)
+        render_markdown_with_diagrams(md, &options, self.collect_diagram)
     }
 }
 
@@ -86,9 +88,20 @@ pub fn render_markdown_to_html(md: &str) -> String {
 }
 
 pub fn render_markdown_to_html_with_media(md: &str, options: &RenderOptions<'_>) -> String {
+    render_markdown_with_diagrams(md, options, None)
+}
+
+pub(crate) fn render_markdown_with_diagrams(
+    md: &str,
+    options: &RenderOptions<'_>,
+    collect_diagram: Option<&dyn Fn(&str)>,
+) -> String {
     let expanded = match options.macro_project {
         Some(project) => {
-            let renderer = CalloutRenderer { options };
+            let renderer = CalloutRenderer {
+                options,
+                collect_diagram,
+            };
             let media_renderer = MacroMediaRenderer { options };
             let ctx = MacroContext {
                 project,
@@ -106,6 +119,12 @@ pub fn render_markdown_to_html_with_media(md: &str, options: &RenderOptions<'_>)
         None => md.to_string(),
     };
     let expanded = crate::forms::expand(&expanded).unwrap_or(expanded);
+    if let Some(collect) = collect_diagram {
+        for (_, source) in crate::mermaid::blocks(&expanded) {
+            collect(&source);
+        }
+        return String::new();
+    }
     let mut cmark_options = Options::empty();
     cmark_options.insert(Options::ENABLE_TABLES);
     let parser = Parser::new_ext(&expanded, cmark_options);
@@ -947,6 +966,19 @@ fn sanitize_language(language: &str) -> String {
 
 fn render_code_block_html(pending: &CodeBlockPending, options: &RenderOptions<'_>) -> String {
     let language_raw = pending.language.trim();
+    if options.macro_project.is_some() && crate::mermaid::is_language(language_raw) {
+        let svg = UrlMapper::mermaid_svg(crate::mermaid::source_hash(&pending.code));
+        let script = UrlMapper::mermaid_script(crate::mermaid::script_hash());
+        let rel = escape_attr(options.rel_prefix);
+        let source = escape_html_text(&pending.code).replace('\n', "&#10;");
+        return format!(
+            "<div class=\"stbl-mermaid\" data-stbl-mermaid>\
+             <img src=\"{rel}{}\" alt=\"Mermaid diagram\" style=\"max-width:100%;height:auto\">\
+             <template><pre class=\"code-block\"><code class=\"language-mermaid\">{source}</code></pre></template>\
+             </div><script type=\"module\" src=\"{rel}{}\"></script>",
+            svg.href, script.href
+        );
+    }
     let language = sanitize_language(language_raw);
     let mut classes = Vec::new();
     if !language.is_empty() {

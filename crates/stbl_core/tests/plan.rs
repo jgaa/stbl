@@ -285,6 +285,8 @@ fn kind_label(kind: &TaskKind) -> &'static str {
         TaskKind::RenderTagsIndex => "RenderTagsIndex",
         TaskKind::RenderFrontPage => "RenderFrontPage",
         TaskKind::GenerateVarsCss { .. } => "GenerateVarsCss",
+        TaskKind::GenerateMermaidSvg { .. } => "GenerateMermaidSvg",
+        TaskKind::GenerateMermaidScript => "GenerateMermaidScript",
         TaskKind::CopyImageOriginal { .. } => "CopyImageOriginal",
         TaskKind::ResizeImage { .. } => "ResizeImage",
         TaskKind::CopyVideoOriginal { .. } => "CopyVideoOriginal",

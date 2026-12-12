@@ -5,7 +5,7 @@ This guide gets you from an empty directory to a locally previewed `stbl` site.
 ## Prerequisites
 
 - Linux shell environment
-- Rust toolchain (`cargo`, `rustc`) if building from source
+- Rust 1.95 or later (`cargo`, `rustc`) if building from source
 - `stbl_cli` available either:
   - from this repo via `cargo run -p stbl_cli -- ...`, or
   - as an installed binary from GitHub Releases

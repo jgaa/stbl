@@ -6,6 +6,7 @@ use crate::blog_index::{
     collect_tag_map, paginate_blog_index,
 };
 use crate::header::TemplateId;
+use crate::macros::IncludeProvider;
 use crate::media::{ImagePlanInput, VideoPlanInput, plan_image_tasks, plan_video_tasks};
 use crate::model::{
     BuildPlan, BuildTask, ContentId, InputFingerprint, OutputArtifact, Project, TaskId, TaskKind,
@@ -29,6 +30,16 @@ pub fn build_plan(
     asset_index: &AssetIndex,
     image_plan: &ImagePlanInput,
     video_plan: &VideoPlanInput,
+) -> BuildPlan {
+    build_plan_with_includes(project, asset_index, image_plan, video_plan, None)
+}
+
+pub fn build_plan_with_includes(
+    project: &Project,
+    asset_index: &AssetIndex,
+    image_plan: &ImagePlanInput,
+    video_plan: &VideoPlanInput,
+    include_provider: Option<&dyn IncludeProvider>,
 ) -> BuildPlan {
     let mut ctx = build_plan_hash_context(project);
     // Shared definitions, favicon selection, and the folding script affect rendered pages.
@@ -344,10 +355,98 @@ pub fn build_plan(
         }],
     });
 
+    let diagram_tasks = plan_mermaid_tasks(project, &mut tasks, &mut edges, include_provider);
+    tasks.extend(diagram_tasks);
     tasks.sort_by_key(|task| task.id.0.as_bytes().to_vec());
     edges.sort_by_key(|(from, to)| (from.0.as_bytes().to_vec(), to.0.as_bytes().to_vec()));
 
     BuildPlan { tasks, edges }
+}
+
+fn plan_mermaid_tasks(
+    project: &Project,
+    tasks: &mut [BuildTask],
+    edges: &mut Vec<(TaskId, TaskId)>,
+    include_provider: Option<&dyn IncludeProvider>,
+) -> Vec<BuildTask> {
+    let pages: HashMap<_, _> = published_pages_by_path(project)
+        .into_iter()
+        .map(|page| (page.id, page))
+        .collect();
+    let series: HashMap<_, _> = project
+        .content
+        .series
+        .iter()
+        .map(|series| (series.id, &series.index))
+        .collect();
+    let script_hash = crate::mermaid::script_hash();
+    let script_id = TaskId::new("generate_mermaid_script", &[]);
+    let mut diagrams = HashMap::<Hash, BuildTask>::new();
+    for task in tasks {
+        let (page, blog_intro) = match &task.kind {
+            TaskKind::RenderPage { page } => (pages[page], false),
+            TaskKind::RenderSeries { series: id } => (series[id], false),
+            TaskKind::RenderBlogIndex {
+                source_page,
+                page_no: 1,
+            } => (pages[source_page], true),
+            _ => continue,
+        };
+        let sources = std::cell::RefCell::new(Vec::new());
+        crate::templates::collect_mermaid_diagrams(
+            project,
+            page,
+            include_provider,
+            blog_intro,
+            &|source| sources.borrow_mut().push(source.to_string()),
+        );
+        let sources = sources.into_inner();
+        if sources.is_empty() {
+            continue;
+        }
+        edges.push((script_id.clone(), task.id.clone()));
+        let mut hasher = Hasher::new();
+        add_hash_bytes(&mut hasher, &task.inputs_fingerprint.0);
+        add_hash(&mut hasher, &script_hash);
+        let mut seen = std::collections::HashSet::new();
+        for source in sources {
+            let hash = crate::mermaid::source_hash(&source);
+            add_hash(&mut hasher, &hash);
+            if !seen.insert(hash) {
+                continue;
+            }
+            let diagram = diagrams.entry(hash).or_insert_with(|| BuildTask {
+                id: TaskId::new("generate_mermaid_svg", &[&hash.to_hex()]),
+                kind: TaskKind::GenerateMermaidSvg {
+                    source,
+                    source_path: page.source_path.clone(),
+                },
+                inputs_fingerprint: InputFingerprint(*hash.as_bytes()),
+                inputs: Vec::new(),
+                outputs: vec![OutputArtifact {
+                    path: UrlMapper::mermaid_svg(hash).primary_output,
+                }],
+            });
+            diagram.inputs.push(ContentId::Doc(page.id));
+            edges.push((diagram.id.clone(), task.id.clone()));
+        }
+        task.inputs_fingerprint = finish_fingerprint(hasher);
+    }
+
+    if diagrams.is_empty() {
+        return Vec::new();
+    }
+    let mut diagram_tasks: Vec<_> = diagrams.into_values().collect();
+    diagram_tasks.push(BuildTask {
+        id: script_id,
+        kind: TaskKind::GenerateMermaidScript,
+        inputs_fingerprint: InputFingerprint(*script_hash.as_bytes()),
+        inputs: Vec::new(),
+        outputs: vec![OutputArtifact {
+            path: UrlMapper::mermaid_script(script_hash).primary_output,
+        }],
+    });
+    diagram_tasks
 }
 
 fn outputs_for_series(logical_key: &str) -> Vec<OutputArtifact> {

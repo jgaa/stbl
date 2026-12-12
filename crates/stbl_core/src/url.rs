@@ -20,6 +20,22 @@ pub struct UrlMapper {
 }
 
 impl UrlMapper {
+    pub(crate) fn mermaid_svg(hash: blake3::Hash) -> UrlMapping {
+        Self::generated_artifact(format!("artifacts/mermaid/{hash}.svg"))
+    }
+
+    pub(crate) fn mermaid_script(hash: blake3::Hash) -> UrlMapping {
+        Self::generated_artifact(format!("artifacts/mermaid/view.{hash}.js"))
+    }
+
+    fn generated_artifact(href: String) -> UrlMapping {
+        UrlMapping {
+            primary_output: PathBuf::from(&href),
+            href,
+            fallback: None,
+        }
+    }
+
     /// Make a mapped, site-relative href absolute, preserving the site's mount path.
     pub fn absolute_href(base_url: &str, href: &str) -> String {
         format!(
