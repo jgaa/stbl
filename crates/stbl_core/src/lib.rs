@@ -8,6 +8,7 @@ pub mod feeds;
 pub mod forms;
 pub mod header;
 pub mod landing;
+pub mod llms;
 pub mod macros;
 pub mod media;
 pub mod mermaid;

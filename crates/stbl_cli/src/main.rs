@@ -1391,10 +1391,11 @@ fn looks_like_header_line(line: &str) -> bool {
         None => return false,
     };
     let key = key.trim_end();
-    !key.is_empty()
-        && key
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    key == "llms.txt"
+        || (!key.is_empty()
+            && key
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'))
 }
 
 fn validate_flags(cli: &Cli) -> Result<()> {
@@ -1550,6 +1551,7 @@ fn kind_label(kind: &stbl_core::model::TaskKind) -> &'static str {
         stbl_core::model::TaskKind::GenerateVarsCss { .. } => "GenerateVarsCss",
         stbl_core::model::TaskKind::GenerateMermaidSvg { .. } => "GenerateMermaidSvg",
         stbl_core::model::TaskKind::GenerateMermaidScript => "GenerateMermaidScript",
+        stbl_core::model::TaskKind::PublishLlmsFile { .. } => "PublishLlmsFile",
         stbl_core::model::TaskKind::CopyImageOriginal { .. } => "CopyImageOriginal",
         stbl_core::model::TaskKind::ResizeImage { .. } => "ResizeImage",
         stbl_core::model::TaskKind::CopyVideoOriginal { .. } => "CopyVideoOriginal",

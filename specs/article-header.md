@@ -299,6 +299,12 @@ Behavior:
 Invalid sitemap values are **errors**.
 
 
+### `llms.txt`
+
+Optional boolean. Set it to `true` to publish a Markdown copy of this page and
+link to it from the site's `llms.txt`. The project must contain `llms.md`
+and the page must be published.
+
 ### `exclude_from_blog`
 
 * Optional

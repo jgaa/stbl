@@ -29,6 +29,7 @@ pub struct Header {
     pub part: Option<String>,
     pub sitemap_priority: Option<String>,
     pub sitemap_changefreq: Option<String>,
+    pub llms_txt: bool,
     pub published: Option<i64>,
     pub is_published: bool,
     pub published_needs_writeback: bool,
@@ -61,6 +62,7 @@ impl Default for Header {
             part: None,
             sitemap_priority: None,
             sitemap_changefreq: None,
+            llms_txt: false,
             published: None,
             is_published: true,
             published_needs_writeback: false,
@@ -199,10 +201,11 @@ pub fn parse_header(
             .split_once(':')
             .ok_or_else(|| HeaderError::InvalidLine(line.to_string()))?;
         let key = key.trim();
-        if key.is_empty()
-            || !key
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        if key != "llms.txt"
+            && (key.is_empty()
+                || !key
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
         {
             return Err(HeaderError::InvalidKey(key.to_string()));
         }
@@ -245,6 +248,7 @@ pub fn parse_header(
                 header.sitemap_priority = parse_sitemap_priority(value, &mut warnings, &mut notices)
             }
             "sitemap-changefreq" => header.sitemap_changefreq = parse_sitemap_changefreq(value)?,
+            "llms.txt" => header.llms_txt = parse_bool(value, key)?,
             "published" => {
                 saw_published = true;
                 if value.is_empty() {
@@ -889,6 +893,18 @@ banner: https://example.com/#frag
         assert!(parsed.warnings.is_empty());
         assert_eq!(parsed.notices, vec![HeaderNotice::SitemapPriorityDefault]);
         assert!(parsed.header.sitemap_priority.is_none());
+    }
+
+    #[test]
+    fn llms_txt_parses_as_an_opt_in_boolean() {
+        let parse = |text| parse_header(text, UnknownKeyPolicy::Error);
+        assert!(parse("llms.txt: true\n").unwrap().header.llms_txt);
+        assert!(!parse("llms.txt: false\n").unwrap().header.llms_txt);
+        assert!(!parse("title: Normal page\n").unwrap().header.llms_txt);
+        assert!(matches!(
+            parse("llms.txt: maybe\n"),
+            Err(HeaderError::InvalidBool { key, .. }) if key == "llms.txt"
+        ));
     }
 
     #[test]

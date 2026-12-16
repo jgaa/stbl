@@ -7,6 +7,54 @@ use stbl_core::config::load_site_config;
 use stbl_core::url::UrlMapper;
 
 #[test]
+fn flowcharts_use_site_theme_defaults_and_regenerate_when_the_theme_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("articles")).unwrap();
+    let config_file = root.join("stbl.yaml");
+    let config = "site:\n  id: diagrams\n  title: Diagrams\n  base_url: https://example.com/\n  language: en\n";
+    fs::write(&config_file, config).unwrap();
+    let article = root.join("articles/index.md");
+    let diagram = "flowchart TD\nsubgraph APP[Application]\nA --> B\nend";
+    let artifacts = root.join("out/artifacts/mermaid");
+    let args = ["build", "--out", "out", "--cache-path", "cache.sqlite"];
+    let render = |frontmatter: &str| {
+        fs::write(
+            &article,
+            format!("```mermaid\n{frontmatter}{diagram}\n```\n"),
+        )
+        .unwrap();
+        cli(root, &args);
+        fs::read_to_string(artifacts.join(only_artifact(&artifacts, "svg"))).unwrap()
+    };
+
+    let default = render("");
+    assert!(default.contains(".cluster rect{fill:#F9F9FB;"));
+    assert!(!default.contains("fill:#FDF4FF"));
+    let default_svg = only_artifact(&artifacts, "svg");
+    let original = fs::read_to_string(&article).unwrap();
+
+    fs::write(
+        &config_file,
+        format!("{config}mermaid:\n  theme: redux-color\n"),
+    )
+    .unwrap();
+    cli(root, &args);
+    let colored_svg = only_artifact(&artifacts, "svg");
+    assert_ne!(default_svg, colored_svg);
+    assert_eq!(fs::read_to_string(&article).unwrap(), original);
+    let colored = fs::read_to_string(artifacts.join(&colored_svg)).unwrap();
+    assert!(colored.contains(".cluster:not(.swimlane) rect{stroke:#E879F9;fill:#FDF4FF;"));
+    let mapper = UrlMapper::new(&load_site_config(&config_file).unwrap());
+    let html =
+        fs::read_to_string(root.join("out").join(mapper.map("index").primary_output)).unwrap();
+    assert!(html.contains(&colored_svg));
+
+    let overridden = render("---\nconfig:\n  theme: redux\n---\n");
+    assert!(!overridden.contains("fill:#FDF4FF"));
+}
+
+#[test]
 fn plans_and_builds_mermaid_with_cached_and_changed_includes() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -95,6 +143,10 @@ fn check_svg(path: &Path) {
     let root = doc.root_element();
     assert!(root.has_tag_name(("http://www.w3.org/2000/svg", "svg")));
     assert!(root.attribute("viewBox").is_some());
+    for dimension in ["width", "height"] {
+        let pixels: f64 = root.attribute(dimension).unwrap().parse().unwrap();
+        assert!(pixels.is_finite() && pixels > 0.0);
+    }
 }
 
 fn only_artifact(dir: &Path, extension: &str) -> String {

@@ -22,6 +22,8 @@ struct SiteConfigRaw {
     menu: Vec<MenuItemRaw>,
     theme: Option<ThemeConfigRaw>,
     syntax: Option<SyntaxConfigRaw>,
+    mermaid: Option<MermaidConfigRaw>,
+    llms: Option<LlmsConfigRaw>,
     assets: Option<AssetsConfigRaw>,
     security: Option<SecurityConfigRaw>,
     media: Option<MediaConfigRaw>,
@@ -70,6 +72,16 @@ struct SyntaxConfigRaw {
     highlight: Option<bool>,
     theme: Option<String>,
     line_numbers: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MermaidConfigRaw {
+    theme: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LlmsConfigRaw {
+    section: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -674,6 +686,14 @@ pub fn load_site_config(path: &Path) -> Result<SiteConfig> {
             .context("invalid seo.open_graph.default_image")?;
     }
 
+    let mut llms = crate::model::LlmsConfig::default();
+    if let Some(section) = parsed.llms.and_then(|llms| llms.section) {
+        llms.section = section.split_whitespace().collect::<Vec<_>>().join(" ");
+        if llms.section.is_empty() {
+            bail!("llms.section must not be empty");
+        }
+    }
+
     Ok(SiteConfig {
         site,
         banner: parsed.banner.map(|banner| BannerConfig {
@@ -685,6 +705,16 @@ pub fn load_site_config(path: &Path) -> Result<SiteConfig> {
         nav,
         theme,
         syntax,
+        mermaid: crate::model::MermaidConfig {
+            theme: non_empty_or_default(
+                parsed.mermaid.and_then(|mermaid| mermaid.theme),
+                crate::mermaid::DEFAULT_THEME,
+                "mermaid.theme",
+            )?
+            .trim()
+            .to_owned(),
+        },
+        llms,
         assets: AssetsConfig {
             cache_busting: parsed
                 .assets

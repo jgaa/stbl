@@ -2,9 +2,9 @@
 name = "stbl_cache"
 version.workspace = true
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [dependencies]
-rusqlite = { version = "0.31", features = ["bundled"] }
-blake3 = "1.5"
-thiserror = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+blake3 = "1.8"
+thiserror = "2"

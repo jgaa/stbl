@@ -416,7 +416,8 @@ fn render_site_icon(out_path: &Path, src_path: &Path, security: &SecurityConfig)
         }
     };
     let options = resvg::usvg::Options::default();
-    let tree = resvg::usvg::Tree::from_data(&svg, &options)
+    let resolvers = resvg::usvg::Resolvers::default();
+    let tree = resvg::usvg::Tree::from_data(&svg, &options, &resolvers)
         .map_err(|err| anyhow!("failed to parse site icon {}: {err}", src_path.display()))?;
     let size = tree.size();
     let scale = 32.0 / size.width().max(size.height());

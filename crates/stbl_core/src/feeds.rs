@@ -407,6 +407,8 @@ mod tests {
                 wide_background: ThemeWideBackgroundOverrides::default(),
                 color_scheme: None,
             },
+            mermaid: Default::default(),
+            llms: Default::default(),
             syntax: crate::model::SyntaxConfig {
                 highlight: true,
                 theme: "GitHub".to_string(),

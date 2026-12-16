@@ -141,6 +141,19 @@ See [Templates and Themes](templates-and-themes.md) for overrides and generated 
 | `syntax.theme` | `GitHub` | Highlighting theme; empty uses `GitHub`, unknown themes fall back to plain code. |
 | `syntax.line_numbers` | `true` | Include line-number markup. |
 
+## Mermaid flowcharts
+
+The top-level `mermaid.theme` setting selects the site's default flowchart
+theme. It defaults to `redux`, which uses neutral subgraph fills. Set a theme
+such as `redux-color`, `neutral`, or `base` to change it.
+
+```yaml
+mermaid:
+  theme: redux-color
+```
+
+An explicit theme in a diagram's Mermaid frontmatter takes precedence.
+
 ## Media
 
 ```yaml
@@ -292,7 +305,19 @@ Builds generate `sitemap.xml` and a default `robots.txt` advertising it; a sourc
 and available modification times. The accepted `seo.sitemap.priority` fields
 (`frontpage`, `article`, `series`, `tag`, `tags`) are stored but not emitted.
 The content `sitemap-priority` and `sitemap-changefreq` headers are likewise not
-emitted. There is no built-in JSON-LD, Twitter Card, or `llms.txt` generator.
+emitted. There is no built-in JSON-LD or Twitter Card generator.
+
+## LLM-readable pages
+
+When the project contains `llms.md`, stbl writes `llms.txt` and inserts
+generated links under a second-level Markdown heading. The default is
+`## Relevant material`. Use `llms.section` to set the heading text. stbl
+adds the `##` prefix when it creates the section.
+
+```yaml
+llms:
+  section: Documentation
+```
 
 ## Comments
 

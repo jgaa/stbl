@@ -44,6 +44,8 @@ fn base_config(style: UrlStyle) -> SiteConfig {
             wide_background: ThemeWideBackgroundOverrides::default(),
             color_scheme: None,
         },
+        mermaid: Default::default(),
+        llms: Default::default(),
         syntax: SyntaxConfig {
             highlight: true,
             theme: "GitHub".to_string(),

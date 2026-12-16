@@ -26,7 +26,7 @@ fn wait_for_ready(url: &str) {
     loop {
         match ureq::get(url).call() {
             Ok(_) => return,
-            Err(ureq::Error::Status(_, _)) => return,
+            Err(ureq::Error::StatusCode(_)) => return,
             Err(_) => {
                 if start.elapsed() > Duration::from_secs(2) {
                     panic!("preview server did not start in time");
@@ -49,6 +49,8 @@ fn preview_serves_files() {
         "body { color: red; }",
     )
     .expect("write css");
+    fs::write(out_dir.join("llms.txt"), "# Preview").expect("write llms.txt");
+    fs::write(out_dir.join("index.md"), "# Preview").expect("write Markdown");
 
     let handle = spawn_preview(PreviewOpts {
         site_dir: None,
@@ -63,16 +65,32 @@ fn preview_serves_files() {
     let url = handle.url.clone();
     let result = std::panic::catch_unwind(|| {
         wait_for_ready(&url);
-        let response = ureq::get(&url).call().expect("get /");
+        let mut response = ureq::get(&url).call().expect("get /");
         assert_eq!(response.status(), 200);
-        let body = response.into_string().expect("read body");
+        let body = response.body_mut().read_to_string().expect("read body");
         assert!(body.contains("Preview"));
 
         let css_url = format!("{url}artifacts/css/common.css");
-        let response = ureq::get(&css_url).call().expect("get css");
+        let mut response = ureq::get(&css_url).call().expect("get css");
         assert_eq!(response.status(), 200);
-        let body = response.into_string().expect("read css");
+        let body = response.body_mut().read_to_string().expect("read css");
         assert!(body.contains("color: red"));
+
+        for (path, media_type) in [("llms.txt", "text/plain"), ("index.md", "text/markdown")] {
+            let mut response = ureq::get(&format!("{url}{path}")).call().expect("get file");
+            let content_type = format!("{media_type}; charset=utf-8");
+            assert_eq!(
+                response
+                    .headers()
+                    .get("content-type")
+                    .and_then(|value| value.to_str().ok()),
+                Some(content_type.as_str())
+            );
+            assert_eq!(
+                response.body_mut().read_to_string().expect("read file"),
+                "# Preview"
+            );
+        }
     });
 
     handle.stop().expect("stop preview");

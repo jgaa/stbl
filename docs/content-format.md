@@ -25,9 +25,62 @@ flowchart LR
 ```
 ````
 
-`stbl build` uses the built-in [Merman renderer](https://docs.rs/crate/merman/0.12.3) to generate an SVG for each distinct diagram. Diagram rendering requires no separate tool. The published page shows the image with JavaScript disabled. With JavaScript enabled, readers can switch between the diagram and its source or copy the source. The build reports the source page if a diagram fails to render.
+`stbl build` uses the built-in [Merman renderer](https://docs.rs/crate/merman/0.12.3) to generate an SVG for each distinct diagram. Diagram rendering requires no separate tool. The published page shows the image with JavaScript disabled. With JavaScript enabled, icon buttons in the diagram's upper-right corner let readers switch between the diagram and its source or copy the source. The build reports the source page if a diagram fails to render.
 
 The renderer includes the Dagre and Cytoscape layout engines. Use the default layout or select Dagre for diagrams that explicitly request ELK.
+
+stbl defaults flowcharts to the monochrome Redux theme for neutral subgraph
+fills. Set `mermaid.theme` in `stbl.yaml` to choose another default for the
+site. A theme set in the diagram's Mermaid frontmatter takes precedence.
+
+Diagrams are centered at their rendered size and shrink to fit narrow pages.
+
+Set colors, spacing, and link curves in the diagram's Mermaid frontmatter. Put
+the frontmatter inside the fenced block. Use rounded node syntax and a
+`classDef default` to apply the same style to all nodes.
+
+````markdown
+```mermaid
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    lineColor: "#949494"
+  flowchart:
+    curve: stepBefore
+    wrappingWidth: 350
+---
+flowchart TD
+    subgraph APP["Application"]
+        UI("Frontend") <--> API("Backend services")
+    end
+    API --> DB("Storage")
+    classDef default fill:#e1f0fc,stroke:#ccd7e0,color:#00529a,rx:16px,ry:16px
+    style APP fill:#f1f1f1,stroke:#d8d8d8
+```
+````
+
+## LLM-readable pages
+
+Create `llms.md` in the project root to publish it as `llms.txt`. Start
+with a top-level site heading and add any overview or hand-written links you
+want to include. stbl appends generated links to `## Relevant material` by
+default and creates the section if needed. Set `llms.section` in `stbl.yaml`
+to choose a different heading. A hand-written link to an exported Markdown file
+in `llms.md` takes precedence over its generated entry.
+
+Add `llms.txt: true` to a published page's header to export its Markdown.
+If the header includes an `abstract`, stbl includes it after the page link in
+`llms.txt`.
+The export sits next to the primary HTML file. For example, `guide.html`
+gets `guide.md`, and `guide/index.html` gets `guide/index.md`. The export
+contains the page body with landing-page container markers removed.
+
+Put standalone Markdown documents in the project's `llms/` directory.
+stbl copies files there as-is, preserves subdirectories, and adds a link for
+each `.md` file. Link titles come from the document's first top-level heading
+or its filename.
 
 ## Header Formats
 
@@ -62,7 +115,8 @@ tags: rust, stbl
 - Empty values are treated as unset for most fields.
 - Header lines can include inline comments when `#` is preceded by whitespace.
 - Full-line comments starting with `#` are ignored inside headers.
-- Header keys may contain ASCII letters/digits plus `-` and `_`.
+- Header keys may contain ASCII letters/digits plus `-` and `_`. The
+  `llms.txt` key also contains a dot.
 
 ## Supported Header Fields
 

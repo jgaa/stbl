@@ -38,6 +38,11 @@ If you prefer running without installing, use:
 cargo run -p stbl_cli -- --help
 ```
 
+Use Cargo 1.100 or later when refreshing dependencies. The repository's Cargo
+configuration gives new crate releases a three-day waiting period during
+resolution. Run `cargo update` to refresh the lockfile and `cargo audit` to
+check it. Builds can use Rust 1.95 with the existing lockfile.
+
 ## 3. Create a New Site
 
 Create and enter a new project directory:

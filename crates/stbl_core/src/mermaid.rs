@@ -3,10 +3,13 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 pub const VIEW_SCRIPT: &str = include_str!("mermaid.js");
+pub const DEFAULT_THEME: &str = "redux";
 
-pub(crate) fn source_hash(source: &str) -> blake3::Hash {
+pub(crate) fn source_hash(source: &str, theme: &str) -> blake3::Hash {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"stbl-merman-svg-v2\0");
+    hasher.update(b"stbl-merman-svg-v5\0");
+    hasher.update(theme.as_bytes());
+    hasher.update(b"\0");
     hasher.update(source.as_bytes());
     hasher.finalize()
 }

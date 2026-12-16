@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -95,13 +96,76 @@ pub fn plan_build(
     video_plan: &VideoPlanInput,
 ) -> Result<BuildPlan> {
     let include_provider = FsIncludeProvider::new(&project.root)?;
-    Ok(stbl_core::plan::build_plan_with_includes(
+    let mut plan = stbl_core::plan::build_plan_with_includes(
         project,
         asset_index,
         image_plan,
         video_plan,
         Some(&include_provider),
-    ))
+    );
+    plan_llms_outputs(project, &mut plan)?;
+    Ok(plan)
+}
+
+fn plan_llms_outputs(project: &Project, plan: &mut BuildPlan) -> Result<()> {
+    let template_path = project.root.join("llms.md");
+    let template = match fs::read_to_string(&template_path) {
+        Ok(template) => template,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("failed to read {}", template_path.display()));
+        }
+    };
+
+    let mut files = Vec::new();
+    let dedicated = project.root.join("llms");
+    if dedicated.is_dir() {
+        for entry in walkdir::WalkDir::new(&dedicated)
+            .min_depth(1)
+            .follow_root_links(false)
+        {
+            let entry = entry?;
+            if entry.file_type().is_file() {
+                let path = entry.path();
+                let relative = path.strip_prefix(&dedicated)?;
+                if relative.to_str().is_none() {
+                    bail!("llms file path is not valid UTF-8: {}", path.display());
+                }
+                let contents =
+                    fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+                files.push((relative.to_owned(), contents));
+            }
+        }
+    }
+
+    let tasks = stbl_core::llms::plan(project, &template, files);
+    let mut outputs = HashSet::new();
+    let mut directories = HashSet::new();
+    for output in plan.tasks.iter().flat_map(|task| &task.outputs) {
+        outputs.insert(output.path.as_path());
+        directories.extend(output.path.ancestors().skip(1));
+    }
+    for output in tasks.iter().flat_map(|task| &task.outputs) {
+        let parents = output.path.ancestors().skip(1);
+        if directories.contains(output.path.as_path())
+            || parents.clone().any(|parent| outputs.contains(parent))
+            || !outputs.insert(output.path.as_path())
+        {
+            bail!(
+                "llms output conflicts with another planned output: {}",
+                output.path.display()
+            );
+        }
+        directories.extend(parents);
+    }
+
+    if let Some((index, files)) = tasks.split_last() {
+        plan.edges
+            .extend(files.iter().map(|file| (file.id.clone(), index.id.clone())));
+    }
+    plan.tasks.extend(tasks);
+    Ok(())
 }
 
 struct FsCommentTemplateProvider {
@@ -377,17 +441,21 @@ pub fn execute_plan(
                 fs::create_dir_all(parent)
                     .with_context(|| format!("failed to create {}", parent.display()))?;
             }
-            let contents = render_output(
-                project,
-                &mapper,
-                &task.kind,
-                &output.path,
-                asset_manifest,
-                &build_date_ymd,
-            )
-            .with_context(|| format!("failed to render {}", out_path.display()))?;
-            fs::write(&out_path, contents)
-                .with_context(|| format!("failed to write {}", out_path.display()))?;
+            let written = if let TaskKind::PublishLlmsFile { contents } = &task.kind {
+                fs::write(&out_path, contents)
+            } else {
+                let contents = render_output(
+                    project,
+                    &mapper,
+                    &task.kind,
+                    &output.path,
+                    asset_manifest,
+                    &build_date_ymd,
+                )
+                .with_context(|| format!("failed to render {}", out_path.display()))?;
+                fs::write(&out_path, contents)
+            };
+            written.with_context(|| format!("failed to write {}", out_path.display()))?;
         }
         report.executed += output_count(task);
         report.executed_ids.push(task.id.0.clone());
@@ -789,13 +857,21 @@ fn write_mermaid_artifact(task: &BuildTask, out_dir: &Path) -> Result<()> {
         TaskKind::GenerateMermaidSvg {
             source,
             source_path,
+            theme,
         } => {
-            svg = merman::Renderer::builder()
+            let theme = theme
+                .parse::<merman::MermaidThemeId>()
+                .context("invalid mermaid.theme in stbl.yaml")?;
+            let rendered = merman::Renderer::builder()
+                .with_site_config(merman::MermaidConfig::from_value(serde_json::json!({
+                    "flowchart": { "theme": theme.as_str() },
+                })))
                 .with_background(merman::theme::Color::rgb(255, 255, 255))
                 .build()?
                 .render_svg(source)
                 .with_context(|| format!("failed to render Mermaid diagram from {source_path}"))?;
-            svg.svg().as_bytes()
+            svg = size_mermaid_svg(rendered.into_parts().0);
+            svg.as_bytes()
         }
         TaskKind::GenerateMermaidScript => stbl_core::mermaid::VIEW_SCRIPT.as_bytes(),
         _ => unreachable!(),
@@ -805,6 +881,55 @@ fn write_mermaid_artifact(task: &BuildTask, out_dir: &Path) -> Result<()> {
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     fs::write(&path, bytes).with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn size_mermaid_svg(mut svg: String) -> String {
+    let Ok(document) = roxmltree::Document::parse(&svg) else {
+        return svg;
+    };
+    let root = document.root_element();
+    let Some(view_box) = root.attribute_node("viewBox") else {
+        return svg;
+    };
+    let dimensions = view_box
+        .value()
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|part| !part.is_empty())
+        .skip(2)
+        .map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>();
+    let Ok(dimensions) = dimensions else {
+        return svg;
+    };
+    let [width, height] = dimensions.as_slice() else {
+        return svg;
+    };
+    if !width.is_finite() || !height.is_finite() || *width <= 0.0 || *height <= 0.0 {
+        return svg;
+    }
+
+    // Percentage dimensions supply a ratio but no intrinsic size to an HTML image.
+    // Give those SVGs a pixel size without reserializing any of the diagram content.
+    let mut edits = Vec::new();
+    let mut added = String::new();
+    for (name, value) in [("width", width), ("height", height)] {
+        match root.attribute_node(name) {
+            Some(attr) if attr.value().ends_with('%') || attr.value() == "auto" => {
+                edits.push((attr.range_value(), value.to_string()));
+            }
+            Some(_) => {}
+            None => added.push_str(&format!(" {name}=\"{value}\"")),
+        }
+    }
+    if !added.is_empty() {
+        let end = view_box.range().end;
+        edits.push((end..end, added));
+    }
+    edits.sort_unstable_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    for (range, value) in edits {
+        svg.replace_range(range, &value);
+    }
+    svg
 }
 
 fn cache_put_inner(cache: &mut dyn CacheStore, task: &BuildTask) {

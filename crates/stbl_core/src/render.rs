@@ -966,14 +966,19 @@ fn sanitize_language(language: &str) -> String {
 
 fn render_code_block_html(pending: &CodeBlockPending, options: &RenderOptions<'_>) -> String {
     let language_raw = pending.language.trim();
-    if options.macro_project.is_some() && crate::mermaid::is_language(language_raw) {
-        let svg = UrlMapper::mermaid_svg(crate::mermaid::source_hash(&pending.code));
+    if let Some(project) = options.macro_project
+        && crate::mermaid::is_language(language_raw)
+    {
+        let svg = UrlMapper::mermaid_svg(crate::mermaid::source_hash(
+            &pending.code,
+            &project.config.mermaid.theme,
+        ));
         let script = UrlMapper::mermaid_script(crate::mermaid::script_hash());
         let rel = escape_attr(options.rel_prefix);
         let source = escape_html_text(&pending.code).replace('\n', "&#10;");
         return format!(
-            "<div class=\"stbl-mermaid\" data-stbl-mermaid>\
-             <img src=\"{rel}{}\" alt=\"Mermaid diagram\" style=\"max-width:100%;height:auto\">\
+            "<div class=\"stbl-mermaid\" data-stbl-mermaid style=\"width:fit-content;max-width:100%;margin-inline:auto\">\
+             <img src=\"{rel}{}\" alt=\"Mermaid diagram\" style=\"display:block;max-width:100%;height:auto\">\
              <template><pre class=\"code-block\"><code class=\"language-mermaid\">{source}</code></pre></template>\
              </div><script type=\"module\" src=\"{rel}{}\"></script>",
             svg.href, script.href

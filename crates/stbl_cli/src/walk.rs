@@ -160,10 +160,11 @@ fn looks_like_header_line(line: &str) -> bool {
         None => return false,
     };
     let key = key.trim_end();
-    !key.is_empty()
-        && key
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    key == "llms.txt"
+        || (!key.is_empty()
+            && key
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'))
 }
 
 fn extract_frontmatter(raw: &str) -> Option<(&str, &str)> {

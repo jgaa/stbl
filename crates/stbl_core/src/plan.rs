@@ -381,6 +381,7 @@ fn plan_mermaid_tasks(
         .collect();
     let script_hash = crate::mermaid::script_hash();
     let script_id = TaskId::new("generate_mermaid_script", &[]);
+    let theme = &project.config.mermaid.theme;
     let mut diagrams = HashMap::<Hash, BuildTask>::new();
     for task in tasks {
         let (page, blog_intro) = match &task.kind {
@@ -410,7 +411,7 @@ fn plan_mermaid_tasks(
         add_hash(&mut hasher, &script_hash);
         let mut seen = std::collections::HashSet::new();
         for source in sources {
-            let hash = crate::mermaid::source_hash(&source);
+            let hash = crate::mermaid::source_hash(&source, theme);
             add_hash(&mut hasher, &hash);
             if !seen.insert(hash) {
                 continue;
@@ -420,6 +421,7 @@ fn plan_mermaid_tasks(
                 kind: TaskKind::GenerateMermaidSvg {
                     source,
                     source_path: page.source_path.clone(),
+                    theme: theme.clone(),
                 },
                 inputs_fingerprint: InputFingerprint(*hash.as_bytes()),
                 inputs: Vec::new(),

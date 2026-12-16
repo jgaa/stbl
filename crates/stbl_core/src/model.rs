@@ -200,6 +200,8 @@ pub struct SiteConfig {
     pub nav: Vec<NavItem>,
     pub theme: ThemeConfig,
     pub syntax: SyntaxConfig,
+    pub mermaid: MermaidConfig,
+    pub llms: LlmsConfig,
     pub assets: AssetsConfig,
     pub security: SecurityConfig,
     pub media: MediaConfig,
@@ -213,6 +215,19 @@ pub struct SiteConfig {
     pub comments: Option<serde_yaml::Value>,
     pub chroma: Option<serde_yaml::Value>,
     pub plyr: Option<serde_yaml::Value>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LlmsConfig {
+    pub section: String,
+}
+
+impl Default for LlmsConfig {
+    fn default() -> Self {
+        Self {
+            section: "Relevant material".to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -265,6 +280,19 @@ pub struct SyntaxConfig {
     pub highlight: bool,
     pub theme: String,
     pub line_numbers: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MermaidConfig {
+    pub theme: String,
+}
+
+impl Default for MermaidConfig {
+    fn default() -> Self {
+        Self {
+            theme: crate::mermaid::DEFAULT_THEME.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -620,8 +648,12 @@ pub enum TaskKind {
     GenerateMermaidSvg {
         source: String,
         source_path: String,
+        theme: String,
     },
     GenerateMermaidScript,
+    PublishLlmsFile {
+        contents: std::sync::Arc<[u8]>,
+    },
     CopyImageOriginal {
         source: AssetSourceId,
         out_rel: String,

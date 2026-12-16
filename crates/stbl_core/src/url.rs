@@ -20,6 +20,41 @@ pub struct UrlMapper {
 }
 
 impl UrlMapper {
+    pub(crate) fn llms_index() -> UrlMapping {
+        Self::generated_artifact("llms.txt".to_string())
+    }
+
+    pub(crate) fn llms_dedicated_file(relative: &std::path::Path) -> UrlMapping {
+        Self::llms_file(PathBuf::from("llms").join(relative))
+    }
+
+    pub(crate) fn llms_page(page: UrlMapping) -> UrlMapping {
+        Self::llms_file(page.primary_output.with_extension("md"))
+    }
+
+    fn llms_file(primary_output: PathBuf) -> UrlMapping {
+        use std::fmt::Write as _;
+
+        let mut href = String::new();
+        for component in &primary_output {
+            if !href.is_empty() {
+                href.push('/');
+            }
+            for byte in component.to_string_lossy().bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+                    href.push(char::from(byte));
+                } else {
+                    write!(href, "%{byte:02X}").expect("writing to a string");
+                }
+            }
+        }
+        UrlMapping {
+            primary_output,
+            href,
+            fallback: None,
+        }
+    }
+
     pub(crate) fn mermaid_svg(hash: blake3::Hash) -> UrlMapping {
         Self::generated_artifact(format!("artifacts/mermaid/{hash}.svg"))
     }
@@ -43,6 +78,31 @@ impl UrlMapper {
             base_url.trim_end_matches('/'),
             href.trim_start_matches('/')
         )
+    }
+
+    /// Resolve a link in the site-root index for comparison with a mapped export.
+    pub(crate) fn llms_link_target(base_url: &str, href: &str) -> Option<String> {
+        let path = href
+            .split(['?', '#'])
+            .next()
+            .filter(|path| !path.is_empty())?;
+        if let Some(authority) = path.strip_prefix("//") {
+            let (scheme, _) = base_url.split_once("://")?;
+            return Some(format!("{scheme}://{authority}"));
+        }
+        if path
+            .split('/')
+            .next()
+            .is_some_and(|part| part.contains(':'))
+        {
+            return Some(path.to_owned());
+        }
+        if path.starts_with('/') {
+            let (scheme, authority) = base_url.split_once("://")?;
+            let host = authority.split('/').next()?;
+            return Some(format!("{scheme}://{host}{path}"));
+        }
+        Some(Self::absolute_href(base_url, path.trim_start_matches("./")))
     }
 
     pub fn new(cfg: &SiteConfig) -> Self {
